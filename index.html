@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Counterpunch • Webcam Boxing</title>
+<link rel="icon" href="art/mark.svg">
+<link rel="stylesheet" href="ring.css?v=4">
+</head>
+<body>
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<symbol id="speaker" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></symbol>
+<symbol id="quiet" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 9l6 6m0-6-6 6"/></symbol>
+<symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/></symbol>
+<symbol id="shrink" viewBox="0 0 24 24"><path d="M4 9h5V4m6 0v5h5m0 6h-5v5M9 20v-5H4"/></symbol>
+<symbol id="camera" viewBox="0 0 24 24"><rect x="2" y="5.5" width="14" height="13" rx="2"/><path d="m16 10 6-3.5v11L16 14z"/></symbol>
+<symbol id="keys" viewBox="0 0 24 24"><rect x="1.5" y="5" width="21" height="14" rx="2"/><path d="M5 9h.01M8.5 9h.01M12 9h.01M15.5 9h.01M19 9h.01M5 12h.01M8.5 12h.01M12 12h.01M15.5 12h.01M19 12h.01M8 15.3h8"/></symbol>
+<symbol id="bars" viewBox="0 0 24 24"><path d="M4 19v-4m6 4V10m6 9V5" stroke-width="3.6" stroke-linecap="square"/></symbol>
+<symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
+<symbol id="go" viewBox="0 0 24 24"><path d="M3 12h18m-8-8 8 8-8 8" stroke-width="2.7"/></symbol>
+</svg>
+<main>
+<header>
+ <h1><img src="art/mark.svg" alt="">COUNTER<span>PUNCH</span></h1>
+ <div class="tools">
+ <button id="sound" class="square" aria-label="Mute sound" title="Mute sound"><svg><use href="#speaker"/></svg></button>
+ <button id="full" class="square" aria-label="Fullscreen" title="Fullscreen"><svg><use href="#expand"/></svg></button>
+ </div>
+</header>
+<section class="game" aria-label="Boxing match">
+ <div id="stage">
+  <canvas id="ring" width="1440" height="720" aria-label="Boxing arena"></canvas>
+  <div class="hud">
+   <div class="side">
+    <div class="name">YOU <span>P1</span><b id="myHP">100</b></div>
+    <div class="meter"><div id="blue"></div></div>
+   </div>
+   <div class="timer"><div id="round">ROUND 1 / 3</div><strong id="clock">1:00</strong></div>
+   <div class="side enemy">
+    <div class="name">BLAZE <span>CPU</span><b id="hisHP">100</b></div>
+    <div class="meter"><div id="red"></div></div>
+   </div>
+  </div>
+   <section id="calibration" aria-label="Camera calibration" hidden>
+     <div id="lens"><svg><use href="#camera"/></svg></div>
+     <div class="cal-copy">
+       <div id="calLabel">CAMERA SETUP</div>
+       <h2 id="calTitle">Camera access</h2>
+       <p id="calHint" aria-live="polite">Allow camera access to calibrate your stance.</p>
+       <div id="stability"><div></div></div>
+       <div id="checks" hidden><i></i><strong id="testMove">Guard</strong></div>
+       <div id="adjust">
+         <button id="swap" aria-pressed="false" title="Reverse the camera and your controls">Swap L/R</button>
+         <button id="center" title="Recalibrate your standing guard">Recenter</button>
+       </div>
+     </div>
+   </section>
+   <div class="preview" hidden><video autoplay muted playsinline></video><canvas id="trace" width="320" height="240"></canvas></div>
+  <div id="strike" hidden></div>
+  <div id="message" hidden><b></b><span></span></div>
+  <div id="curtain" hidden>
+    <b id="label"></b><h2 id="headline"></h2><p id="detail"></p>
+    <div class="stats" hidden><div><strong id="hits"></strong>Hits landed</div><div><strong id="blocks"></strong>Defenses</div><div><strong id="best"></strong>Best combo</div></div>
+    <div class="options"><button id="again" class="primary"></button><button id="back">Main menu</button></div>
+  </div>
+ </div>
+ <div class="bar" id="setup">
+   <div class="toggle"><button aria-pressed="true" id="webcam"><svg><use href="#camera"/></svg>Webcam</button><button aria-pressed="false" id="keyboard"><svg><use href="#keys"/></svg>Keyboard</button></div>
+   <label class="level"><svg><use href="#bars"/></svg><select id="difficulty" aria-label="Opponent difficulty"><option>Easy</option><option selected>Normal</option><option>Hard</option></select><svg><use href="#chevron"/></svg></label>
+   <button id="start" class="primary"><span>Enable camera</span><svg><use href="#go"/></svg></button>
+ </div>
+ <div class="bar" id="live" hidden>
+  <div class="status"><i></i><span id="feed"></span></div>
+  <button id="pauseBtn"><svg><use href="#pause"/></svg>Pause</button><button id="leave">Exit</button>
+ </div>
+</section>
+<p id="error" role="alert" hidden></p>
+<section id="touch" aria-label="Touch controls" hidden>
+ <button data-key="KeyA"><kbd>A</kbd>← Slip</button>
+ <button data-key="KeyD"><kbd>D</kbd>Slip →</button>
+ <button data-key="Space"><kbd>Space</kbd>Block</button>
+ <div class="punchPair"><button data-key="KeyJ"><kbd>J</kbd>Left jab</button><button data-key="KeyK"><kbd>K</kbd>Right jab</button></div>
+ <div class="punchPair"><button data-key="KeyU"><kbd>U</kbd>Left hook</button><button data-key="KeyI"><kbd>I</kbd>Right hook</button></div>
+ <div class="punchPair"><button data-key="KeyN"><kbd>N</kbd>Left uppercut</button><button data-key="KeyM"><kbd>M</kbd>Right uppercut</button></div>
+</section>
+</main>
+<script src="pose/pose.js"></script>
+<script src="hands/hands.js"></script>
+<script src="tracking.js?v=4"></script>
+<script src="match.js?v=4"></script>
+<script src="gloves.js?v=4"></script>
+<script src="motion.js?v=4"></script>
+<script src="scene.js?v=4"></script>
+<script src="boxing.js?v=4"></script>
+</body></html>
