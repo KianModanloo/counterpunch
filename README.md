@@ -19,8 +19,8 @@ Use short, controlled shadowboxing motions. The name of each registered punch ap
 
 | Move | Webcam | Keyboard (left / right) |
 |---|---|---|
-| Jab | Send your fist straight toward the lens. | J / K |
-| Hook | Swing one fist inward from the side in a horizontal arc. | U / I |
+| Jab | Punch toward the lens with your elbow behind your fist. | J / K |
+| Hook | Sweep inward with your elbow bent and out to the side. A short arc works too. | U / I |
 | Uppercut | Start with one fist low and swing it upward with your elbow bent. | N / M |
 | Block | Show both open palms to the camera. Close your hands to return to guard. | Space |
 | Slip | Move your head to either side of your starting position. | A / D |
@@ -29,7 +29,9 @@ In keyboard mode the on-screen buttons work too. Press P to pause or resume.
 
 ## Fight
 
-Blaze attacks with jabs, hooks and uppercuts. Watch his shoulders, elbows and gloves to read the swing. A well-timed slip to either side avoids any of the three punches. Blocking reduces damage from all three. A successful dodge opens a brief counterattack window.
+Watch Blaze’s shoulders, elbows and gloves to read the swing. He throws single punches on Easy and can chain up to two punches on Normal or three on Hard. He alternates hands during a combination and can follow up after you block.
+
+Slip to either side just before impact to break the combination and earn a brief counterattack window. Return to center between slips. If you stay leaned over, Blaze adjusts his aim. Blocking reduces damage from all three punches.
 
 Alternate hands to build a combo. Blaze can block or slip to either side. Changes in his face reflect his health at 80, 60, 40 and 20 HP. Knock him out or have more health left after three one-minute rounds. Fighters regain up to 15 HP between rounds.
 
@@ -38,6 +40,10 @@ Alternate hands to build a combo. Blaze can block or slip to either side. Change
 MediaPipe Pose and Hands run locally and estimate your body and finger positions. The game classifies strikes from the trajectories of your wrists, elbow motion and estimated depth. A single camera can confuse punches when arms overlap or a hand leaves the frame. Blaze uses programmed reactions. The game does not record, upload, or store video. Choosing Keyboard, exiting or finishing a match releases the camera.
 
 If finger tracking fails to load, hold both fists close together in front of your face to block. If the preview is blank, check browser permissions and close other camera apps. If movements aren't registering, improve lighting, step back so your elbows remain visible and select Recenter.
+
+## Testing
+
+Run `node tests/boxing.cjs` from the project folder to check simulated punches, recovery, blocking and Blaze’s combinations. Use **Test your moves** on the opening screen to check recognition with your webcam.
 
 ## Included software
 

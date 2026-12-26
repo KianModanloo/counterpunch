@@ -32,7 +32,7 @@ class Ring {
     this.flash=0
     this.sway=0
     this.cover=0
-    this.hands=[{x:0,y:0},{x:0,y:0}]
+    this.hands=[{x:0,y:0,z:0,flare:0},{x:0,y:0,z:0,flare:0}]
   }
   effect(kind,i,damage,time){
     const words={miss:'BLAZE DODGED',hit:'HIT',counter:'COUNTER',guard:'BLOCK',dodge:'DODGED',damage:'OUCH',blocked:'GUARDED'}
@@ -58,9 +58,12 @@ class Ring {
     this.cover+=((m.block?1:0)-this.cover)*(1-Math.exp(-dt*16))
     for(let i=0;i<2;i++){
       const target=m.wrists?.[i]
-      for(const axis of ['x','y']){
-        const joint=this.hands[i]
-        joint[axis]+=((target?.[axis]||0)-joint[axis])*(1-Math.exp(-dt*13))
+      const joint=this.hands[i]
+      for(const axis of ['x','y','z','flare']){
+        const delta=(target?.[axis]||0)-joint[axis]
+        // Smooth the tremor of a static hand without trailing a fast swing.
+        const rate=target?12+25*Math.min(1,Math.abs(delta)*5):9
+        joint[axis]+=delta*(1-Math.exp(-dt*rate))
       }
     }
     this.shake*=Math.exp(-14*dt)

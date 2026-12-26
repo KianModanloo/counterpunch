@@ -33,6 +33,7 @@ function msg(title,sub=''){
 }
 function resetInput(){
   pressed.clear()
+  match.buffer=null
   gesture={}
   for(const b of document.querySelectorAll('#touch button'))b.classList.remove('down')
 }
@@ -163,7 +164,7 @@ function onPose(p,ratio,world){
   }else if(phase==='return'){
     if(gesture.seen&&gesture.guard)countdown()
   }else if(phase==='fight'){
-    for(const shot of gesture.shots)match.punch(shot.side,shot.type)
+    for(const shot of gesture.shots)match.punch(shot.side,shot.type,gesture.wrists[shot.side])
   }
 }
 function countdown(){
@@ -256,12 +257,12 @@ function update(now,dt){
     const left=pressed.has('KeyA'),right=pressed.has('KeyD')
     const lean=isCam()?gesture.lean||0:Number(right)-Number(left)
     const guard=isCam()?(camera.blocking(now)??gesture.block):pressed.has('Space')
-    match.wrists=isCam()?gesture.wrists:null
     match.tick(dt,lean,guard)
     if(match.time>=strikeUntil)$('#strike').hidden=true
     if(phase!=='fight')return
     if(match.time>=.45&&!$('#message').hidden)msg('')
-    text('#feed',match.lean?(match.lean===1?'Leaning right':'Leaning left'):
+    text('#feed',match.lean&&match.time-match.slipStart>match.style.slip?'Return to center to slip again':
+      match.lean?(match.lean===1?'Leaning right':'Leaning left'):
       match.block?'Blocking':isCam()?'Camera active':'Keyboard controls active')
   }
   hud()
@@ -271,6 +272,7 @@ function frame(now){
   last=now
   update(now,dt)
   const step=phase==='paused'?0:dt
+  if(phase==='fight'||phase==='countdown')match.wrists=isCam()?gesture.wrists:null
   clock+=step
   if(phase!=='fight'&&scene.warmup<70)scene.prepare()
   if(!setupPhase())scene.draw(match,clock,step)

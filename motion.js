@@ -241,7 +241,8 @@ function drawBlaze(c,parts,m,now,mid,sway){
   const bodyY=dip+bounce+block*18-hurt*(upper?32:8)
   const angle=roll*sign+.135*dodge+kick*.066+Math.sin(now*2.9)*.012
   c.save()
-  c.translate(mid-sway*112+shiftX,734+bodyY)
+  const tracking=m.lean?ease((t-m.slipStart-m.style.slip+.12)/.24):0
+  c.translate(mid-sway*112*(1-tracking*wind)+shiftX,734+bodyY)
   c.rotate(angle)
   const scale=1.155+wind*.033-hurt*.026
   c.scale(scale,scale);c.translate(0,-506)
@@ -375,9 +376,10 @@ function playerPose(m,now,w,sway,cover,wrists){
   const mid=w/2,fit=Math.min(1,w/1400),size=Math.max(.74,fit)
   const tracks=m.gloves.map((start,i)=>{
     const type=m.technique[i],elapsed=m.time-start,move=MOVES[type]
-    const extra=m.windup[i]
-    const u=clamp01(elapsed/(move.contact+extra))
-    let age=elapsed-extra*u*(1.5-.5*u*u)
+    const capture=m.capture[i],entry=capture?.entry||0
+    const extra=m.windup[i]+entry
+    const u=clamp01(elapsed/(move.contact+m.windup[i]))
+    let age=entry+elapsed-extra*u*(1.5-.5*u*u)
     // Once the opposite shoulder starts forward, take the shorter route
     // out to guard. Blend both ends so a new punch can't snap the old arm.
     const next=m.gloves[1-i]
@@ -385,29 +387,39 @@ function playerPose(m,now,w,sway,cover,wrists){
     const clearing=next>start?ease((m.time-next)/.092)*
       pulse(age-move.contact,0,recovery,.132,recovery-.132):0
     age+=clearing*.047
-    const active=age>=0&&age<move.total
+    const active=elapsed>=0&&age<move.total
     const path=active?PUNCH_PATH[type](age*1000):STANCE
-    const drive=active?pulse(age,0,move.total,move.contact*.75,(move.total-move.contact)*.79):0
-    return {type,age,move,path,drive,active,clearing}
+    if(active&&capture){
+      // Join the live pose to the swing after the wind-up the camera saw.
+      const blend=ease(u/.76)
+      for(let j=0;j<path.length;j++)path[j]=mix(STANCE[j],path[j],blend)
+    }
+    const drive=active?pulse(age,entry,move.total,(move.contact-entry)*.75,(move.total-move.contact)*.79):0
+    return {type,age,move,path,drive,active,clearing,capture}
   })
-  return tracks.map(({type,age,move,path,drive,active,clearing},i)=>{
+  return tracks.map(({type,age,move,path,drive,active,clearing,capture},i)=>{
     const side=i*2-1,other=tracks[1-i].path[8]*(1-drive)
     const loose=(1-drive)*(1-cover),guard=(1-drive)*cover
     const phase=now*4.3+side*.85
     const [x,y,z,sx,sy,sz,plane,roll,turn]=path
     const hand=wrists[i]
-    const lateral=loose*(hand.x*7+.42*Math.sin(phase))
-    const lift=loose*(hand.y*8+.51*Math.sin(phase*1.32))
+    const extension=loose*(hand.z||0)
+    const flare=loose*(hand.flare||0)
+    const lateral=loose*(hand.x*11+.42*Math.sin(phase))
+    const lift=loose*(hand.y*12+.51*Math.sin(phase*1.32))
+    // Retain a little of the actual punch's height and line through contact.
+    const aimX=capture&&type==='jab'?drive*capture.x*4:0
+    const aimY=capture&&type!=='uppercut'?drive*capture.y*4:0
     const delta=age-move.contact
     // A caught punch brakes and springs back. An evaded punch carries
     // farther, with the same position and velocity at first contact.
     const response=m.results[i]==='miss'?1:m.results[i]==='block'?-1.4:-.66
     const recoil=active&&delta>0?response*pulse(delta,0,move.total-move.contact,.055,.19):0
     const shoulder=[sx+other*1.6,sy+other*1.2,sz-other*2]
-    const target=[x+lateral-5.2*guard-other*1.45+clearing*2.9-(type==='hook'?recoil*3.4:0),
-      y+lift-3.4*guard-other*3.8-(type==='uppercut'?recoil*3.2:0),
-      z+guard*5-other*1.1+recoil*1.4]
-    const {elbow,fist}=solveArm(shoulder,target,plane*Math.PI/180)
+    const target=[x+lateral+aimX-5.2*guard-other*1.45+clearing*2.9-(type==='hook'?recoil*3.4:0),
+      y+lift+aimY-3.4*guard-other*3.8-(type==='uppercut'?recoil*3.2:0),
+      z+extension*21+guard*5-other*1.1+recoil*1.4]
+    const {elbow,fist}=solveArm(shoulder,target,(plane+flare*34)*Math.PI/180)
     // Offset the camera as weight transfers, keeping both arms in one frame.
     const eyeX=sway*43+side*12*(turn-other)
     const eyeY=Math.sin(now*4.3)*3+Math.abs(sway)*12

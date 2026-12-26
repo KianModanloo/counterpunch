@@ -80,6 +80,17 @@ class BoxerMotion {
       for(const k of ['x','cx'])r[k]+=(f[k]-r[k])*.008
     }
   }
+  // Measure the arm in world space where available. Reach approaches one
+  // as the elbow opens. Alignment measures how much of the arm points
+  // at the lens and is independent of the user's distance from it.
+  armGeometry(p,world,i,ratio){
+    const coords=world?.[15+i]?world:p
+    const scale=coords===p?ratio:1
+    const dist=(a,b)=>Math.hypot(a.x-b.x,(a.y-b.y)*scale,a.z-b.z)
+    const a=coords[11+i],b=coords[13+i],c=coords[15+i]
+    const length=Math.max(.001,dist(a,b)+dist(b,c))
+    return {reach:dist(a,c)/length,alignment:(a.z-c.z)/length}
+  }
   read(p,ratio,t,calibrating,world,palms){
     const ok=i=>p?.[i]&&(p[i].visibility??1)>.43&&p[i].x>.005&&p[i].x<.995&&p[i].y>.005&&p[i].y<.995
     if(!ok(0)||!ok(11)||!ok(12)||Math.abs(p[11].x-p[12].x)<.093){
@@ -92,10 +103,13 @@ class BoxerMotion {
     const w=this.ref?.w||span
     const f={t,x:nose.x,y:nose.y,cx,cy,w:span,left:p[11].x>p[12].x?0:1,
       hip:ok(23)&&ok(24)&&(p[23].y+p[24].y)/2>cy+.44*span/ratio?(p[23].x+p[24].x)/2:NaN}
+    const geometry=[0,1].map(i=>this.armGeometry(p,world,i,ratio))
     const high=[0,1].map(i=>{
       const h=p[15+i]
       f['guardX'+i]=Math.abs(h.x-cx)/w
       f['guardY'+i]=(h.y-cy)*ratio/w
+      f['alignment'+i]=geometry[i].alignment
+      f['elbow'+i]=(p[13+i].y-cy)*ratio/w
       f['guardZ'+i]=(p[11+i].z-h.z)/w
       return ok(15+i)&&Math.abs(h.x-nose.x)<w*.85&&
         Math.abs(h.y-nose.y)*ratio<w*.56&&h.y<cy+.08*w/ratio
@@ -123,32 +137,44 @@ class BoxerMotion {
       for(let i=0;i<2;i++){
         if(!ok(15+i)){
           // Preserve the wind-up through a single missed frame.
-          if(t-(this.arms[i].path?.at(-1)?.t??-Infinity)>160)this.arms[i]={}
+          const arm=this.arms[i]
+          if(t-(arm.path?.at(-1)?.t??-Infinity)>160)this.arms[i]={}
+          else wrists[this.side(i)]=arm.wrist
+          arm.rise=arm.push=arm.sweep=0
           continue
         }
         const h=p[15+i],s=p[11+i],e=p[13+i]
         // Positive x is out from the torso for either hand. Do not reassign a
         // wrist when it crosses the midline during a hook.
         const dir=i===this.leftIndex?1:-1
-        const points=world?.[16]?world:p
-        const scale=points===p?ratio:1
-        const dist=(a,b)=>Math.hypot(a.x-b.x,(a.y-b.y)*scale,(a.z-b.z))
-        const [a,b,c]=[points[11+i],points[13+i],points[15+i]]
-        const reach=ok(13+i)?dist(a,c)/Math.max(.001,dist(a,b)+dist(b,c)):0
+        const elbowVisible=ok(13+i)
+        const {reach,alignment}=geometry[i]
         const point={t,x:(h.x-cx)*dir/w,y:(h.y-cy)*ratio/w,z:(s.z-h.z)/w,
-          elbow:ok(13+i)?(e.y-cy)*ratio/w:null,reach}
-        wrists[this.side(i)]={
-          x:Math.max(-.42,Math.min(.42,point.x-this.ref['guardX'+i])),
-          y:Math.max(-.43,Math.min(.67,point.y-this.ref['guardY'+i]))
-        }
+          elbow:elbowVisible?f['elbow'+i]:null,ex:elbowVisible?(e.x-cx)*dir/w:null,
+          reach:elbowVisible?reach:null,alignment:elbowVisible?alignment:null}
         const punch=!block&&this.classify(i,point)
+        const depth=point.z-this.ref['guardZ'+i]
+        const lift=elbowVisible?this.ref['elbow'+i]-point.elbow:0
+        const advance=elbowVisible?alignment-this.ref['alignment'+i]:0
+        // Output a live target even before the strike has been identified.
+        // Keep a small dead zone for depth jitter in a steady guard.
+        const wrist={
+          x:Math.max(-.54,Math.min(.52,point.x-this.ref['guardX'+i])),
+          y:Math.max(-.50,Math.min(.66,point.y-this.ref['guardY'+i])),
+          z:Math.max(0,Math.min(.78,Math.max(depth,advance*1.55)-.06)),
+          flare:elbowVisible?Math.max(0,Math.min(1,(point.ex-.43)*2.8))*Math.max(0,Math.min(1,lift*2)):0
+        }
+        this.arms[i].wrist=wrists[this.side(i)]=wrist
         if(punch)candidates.push(punch)
       }
       // Both arms returning to guard together or being raised to defend
       // must not become a punch while finger tracking catches up.
-      const together=this.arms.every(a=>a.rise>.24)||this.arms.every(a=>a.push>.21)||
-        this.arms.every(a=>a.sweep>.16)
-      if(!together&&candidates.length&&t-this.lastShot>175){
+      const paired=(axis,min)=>{
+        const a=this.arms[0][axis],b=this.arms[1][axis]
+        return Math.min(a,b)>min&&Math.min(a,b)>.56*Math.max(a,b)
+      }
+      const together=paired('rise',.23)||paired('push',.17)||paired('sweep',.13)
+      if(!together&&candidates.length&&t-this.lastShot>=145){
         const best=candidates.sort((a,b)=>b.score-a.score)[0]
         shots=[{side:this.side(best.i),type:best.type}]
         this.lastShot=t
@@ -167,28 +193,40 @@ class BoxerMotion {
     arm.rise=arm.push=arm.sweep=0
     if(arm.tip){
       const tip=arm.tip
-      // Wait for retraction before accepting another swing on this side.
-      const back=tip.z-q.z>.18||q.x-tip.x>.19||q.y-tip.y>.22
-      if(now-tip.t>190&&(back||now-tip.t>700))arm.tip=null
+      // Record the full follow-through, not just the first frame that
+      // qualified. Even a short return from that peak can rearm a jab.
+      tip.x=Math.min(tip.x,q.x)
+      tip.y=Math.min(tip.y,q.y)
+      tip.z=Math.max(tip.z,q.z)
+      if(q.reach!=null)tip.reach=Math.max(tip.reach??0,q.reach)
+      const back=tip.z-q.z>.13||q.x-tip.x>.16||q.y-tip.y>.21||
+        (tip.reach!=null&&q.reach!=null&&tip.reach-q.reach>.13)
+      if(back)arm.returned=true
+      const reset=Math.abs(q.x-this.ref['guardX'+i])<.1&&
+        Math.abs(q.y-this.ref['guardY'+i])<.16&&q.z<this.ref['guardZ'+i]+.09&&
+        (q.elbow==null||q.elbow>this.ref['elbow'+i]-.18)
+      if(now-tip.t>=155&&(arm.returned||reset))arm.tip=null
       arm.path=[q]
       return
     }
     const gx=this.ref['guardX'+i],gy=this.ref['guardY'+i],gz=this.ref['guardZ'+i]
-    arm.path=arm.path.filter(pt=>now-pt.t<=440)
+    arm.path=arm.path.filter(pt=>now-pt.t<=390)
     // Start each measurement at a local turning point. Measuring from the
     // initial guard would subtract the wind-up from the actual swing.
-    let low=prev,wide=prev,near=prev
+    let low=prev,wide=prev,near=prev,bent=prev,dropped=prev
     for(const pt of arm.path){
       if(pt.y>=low.y)low=pt
       if(pt.x>=wide.x)wide=pt
       if(pt.z<=near.z)near=pt
+      if(pt.reach!=null&&(bent.reach==null||pt.reach<=bent.reach))bent=pt
+      if(pt.elbow!=null&&(dropped.elbow==null||pt.elbow>=dropped.elbow))dropped=pt
     }
     const raise=p=>p.elbow==null||q.elbow==null?0:p.elbow-q.elbow
     const up=arm.rise=low.y-q.y,inward=arm.sweep=wide.x-q.x,depth=arm.push=q.z-near.z
     const speed=(distance,p)=>distance*1000/Math.max(75,now-p.t)
     const riseRate=speed(up,low),sweepRate=speed(inward,wide)
     const fromBelow=low.y>gy+.18&&low.y>-.24
-    const fromSide=wide.x>Math.max(.43,gx+.09)
+    const fromSide=wide.x>Math.max(.41,gx+.075)
     const vertical=up>Math.abs(low.x-q.x)*.94
     const horizontal=inward>Math.abs(wide.y-q.y)*.94
     const lifting=fromBelow&&vertical&&up>.11&&riseRate>.81
@@ -201,33 +239,48 @@ class BoxerMotion {
     if(lifting&&up>.34&&riseRate>1.02&&q.y<.10&&risingFinish&&q.y<=prev.y+.035){
       best={i,type:'uppercut',score:up+.12*riseRate}
     }
-    // A hook sweeps inward from outside the shoulder on either side.
-    // A short arc from guard also counts if it crosses the center line.
-    const across=wide.x>.285&&q.x<.045&&inward>.34&&inward>depth*.82
-    const hookEnd=q.x<Math.max(.35,gx+.035)||inward>.47&&q.x<.52
-    if((fromSide||across)&&horizontal&&hookEnd&&inward>.32&&sweepRate>1.04&&
-       q.y<.24&&q.x<=prev.x+.04&&q.z-wide.z>-.51){
-      const score=inward+.12*sweepRate
+    // Separate a straight crossing jab from a hook. On a jab the arm
+    // unfolds behind the fist. On a hook the elbow stays outside it.
+    const visible=q.reach!=null&&bent.reach!=null
+    const unfold=visible?q.reach-bent.reach:0
+    const aim=visible?q.alignment-bent.alignment:0
+    const straight=visible&&q.reach>.89&&unfold>.095&&q.ex<.55
+    const flare=visible&&q.ex>.48&&q.ex-q.x>.29&&(q.elbow<.28||raise(wide)>.12)
+    // A fist pointed straight at the lens can obscure depth. In the
+    // image plane the elbow then rises almost directly behind the fist.
+    const aligned=visible&&q.ex<.55&&Math.abs(q.ex-q.x)<.22&&
+      Math.abs(q.elbow-q.y)<.32&&raise(dropped)>.32&&speed(raise(dropped),dropped)>1.08
+    const line=aligned||straight&&(raise(bent)>.14||aim>.14)&&speed(unfold,bent)>.43
+    const sweep=horizontal&&sweepRate>.97&&q.x<=prev.x+.035&&q.y<.24
+    const sideArc=fromSide&&inward>.235&&q.x<Math.max(.48,gx+.09)
+    const tightArc=flare&&inward>.19&&q.x<gx-.085
+    const across=inward>.315&&q.x<.08&&inward>depth*.8
+    const straightAcross=line&&!flare&&(!fromSide||depth>inward*1.15)
+    if(sweep&&(sideArc||tightArc||across)&&!straightAcross&&q.z-wide.z>-.51){
+      const score=inward+.12*sweepRate+(flare ? .08 : 0)
       if(!best||score>best.score)best={i,type:'hook',score}
     }
-    // A jab moves out toward the camera. A little depth change during
-    // a sideways swing or a low chamber must not steal a hook or uppercut.
-    const extending=q.reach>.93&&q.reach-near.reach>.065
-    const winding=q.x>gx+.14||q.y>Math.max(.04,gy+.27)
-    const direct=depth>.30&&q.z>gz+.12||depth>.14&&extending&&raise(near)>.09
-    const arcing=lifting||sweeping||winding||up>.23&&vertical||
-      inward>.24&&horizontal&&!extending&&inward>depth*.82
-    if(!best&&!arcing&&direct&&q.y<.17&&q.x<.74&&speed(depth,near)>.85){
-      arm.pending??={at:now,score:depth}
-      if(now-arm.pending.at>=65||extending&&depth>.4&&inward<.18&&up<.16)
-        best={i,type:'jab',score:Math.max(depth,arm.pending.score)}
-    }else if(arcing||q.z<gz+.07)arm.pending=null
-    else if(!best&&arm.pending&&now-arm.pending.at>=65)
+
+    // Depth alone can be noisy or nearly flat in a frontal webcam shot.
+    // Accept a clear elbow extension even with a small measured z change.
+    const forward=depth>.25&&q.z>gz+.11&&speed(depth,near)>.78
+    const thrust=line&&(aligned||depth>.065||aim>.17)&&q.z>gz-.06
+    const winding=q.x>gx+.115||q.y>Math.max(.04,gy+.27)
+    const turning=(sweeping||flare&&inward>.09||inward>.22&&horizontal&&inward>depth*.82)
+    const arcing=lifting||winding||up>.23&&vertical||turning&&!straightAcross
+    if(!best&&!arcing&&(forward||thrust)&&q.y<.17&&q.x<.74){
+      arm.pending??={at:now,score:depth+unfold}
+      // Defer ambiguous depth changes briefly, so a hook can turn inward.
+      if(line&&!flare||depth>.40&&inward<.16&&!flare||now-arm.pending.at>=55)
+        best={i,type:'jab',score:Math.max(depth+unfold,arm.pending.score)}
+    }else if(arcing||q.z<gz+.055)arm.pending=null
+    else if(!best&&arm.pending&&now-arm.pending.at>=55)
       best={i,type:'jab',score:arm.pending.score}
     arm.path.push(q)
     if(best){
       arm.pending=null
-      arm.tip=q
+      arm.returned=false
+      arm.tip={...q}
       return best
     }
   }
@@ -325,7 +378,7 @@ class Camera {
               this.delays.push(performance.now()-start)
               if(this.delays.length>=18){
                 // Prefer the more accurate full model unless it costs too much reaction time.
-                if(this.delays.filter(n=>n>115).length>=13){
+                if(this.delays.filter(n=>n>76).length>=13){
                   this.full=false
                   this.model.setOptions({modelComplexity:0})
                   this.motion.arms=[{},{}]
